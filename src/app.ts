@@ -55,7 +55,7 @@ class WeatherDashboard {
         fields: {
           temperature: 1,
           humidity: 2,
-          batteryLow: 3,
+          batteryOk: 3,
           sensorId: 4,
         },
       };
@@ -169,7 +169,7 @@ class WeatherDashboard {
         fields: {
           temperature: 1,
           humidity: 2,
-          batteryLow: 3,
+          batteryOk: 3,
           sensorId: 4,
         },
       };
@@ -478,7 +478,7 @@ class WeatherDashboard {
   private updateSummaryCards(): void {
     const tempStats = calculateIntervalStats(this.readings, 'temperature');
     const humStats = calculateIntervalStats(this.readings, 'humidity');
-    const batteryStats = calculateIntervalStats(this.readings, 'batteryLow');
+    const batteryStats = calculateIntervalStats(this.readings, 'batteryOk');
     const derivedStats = calculateDerivedStats(this.readings);
 
     this.updateCard('temp', tempStats, 1);
@@ -486,14 +486,17 @@ class WeatherDashboard {
     this.updateCard('dp', derivedStats.dewPoint, 1);
 
     const batteryEl = document.getElementById('battery-status');
-    if (batteryEl && batteryStats.current === null) {
-      batteryEl.textContent = '--';
-      batteryEl.className = 'card-value';
-    }
-    if (batteryEl && batteryStats.current !== null) {
-      const isLow = batteryStats.current === 1;
-      batteryEl.textContent = isLow ? 'Low' : 'OK';
-      batteryEl.className = `card-value ${isLow ? 'warning' : 'ok'}`;
+    if (batteryEl) {
+      if (batteryStats.current === 1) {
+        batteryEl.textContent = 'OK';
+        batteryEl.className = 'card-value ok';
+      } else if (batteryStats.current === 0) {
+        batteryEl.textContent = 'LOW';
+        batteryEl.className = 'card-value warning';
+      } else {
+        batteryEl.textContent = 'Unknown';
+        batteryEl.className = 'card-value unknown';
+      }
     }
   }
 

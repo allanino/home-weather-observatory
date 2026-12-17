@@ -35,9 +35,9 @@ export const MEASUREMENTS: Record<string, MeasurementConfig> = {
     aggregation: 'mean',
     chartType: 'line',
   },
-  batteryLow: {
-    id: 'batteryLow',
-    label: 'Battery Low',
+  batteryOk: {
+    id: 'batteryOk',
+    label: 'Battery OK',
     unit: '',
     precision: 0,
     color: '#ef4444',
@@ -61,7 +61,7 @@ export const DEFAULT_SENSOR: SensorConfig = {
   fields: {
     temperature: 1,
     humidity: 2,
-    batteryLow: 3,
+    batteryOk: 3,
     sensorId: 4,
   },
 };
