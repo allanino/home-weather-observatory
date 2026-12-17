@@ -68,4 +68,4 @@ export const DEFAULT_SENSOR: SensorConfig = {
 
 export const TIMEZONE = 'America/Sao_Paulo';
 
-export const AUTO_REFRESH_INTERVAL = 5 * 60 * 1000; // 5 minutes
+export const AUTO_REFRESH_INTERVAL = 60 * 1000; // 1 minute
