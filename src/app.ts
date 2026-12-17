@@ -6,9 +6,10 @@ import {
   clearCredentials,
   getStoredChannels,
   addChannel,
+  updateChannel,
   deleteChannel,
 } from './auth.js';
-import { calculateIntervalStats, calculateDerivedStats } from './calculations.js';
+import { calculateDewPoint, calculateIntervalStats, calculateDerivedStats } from './calculations.js';
 import { getInterval, formatDateTime, formatTime, isStale, type IntervalType } from './time.js';
 import { ChartManager } from './charts.js';
 import { type SensorReading, type IntervalStats } from './types.js';
@@ -205,24 +206,25 @@ class WeatherDashboard {
         <header class="dashboard-header">
           <div class="header-left">
             <h1>Home Weather Observatory</h1>
-            <div id="auth-container">
-              <button id="settings-btn" class="btn btn-secondary">Settings</button>
-              <button id="logout-btn" class="btn btn-secondary">Logout</button>
+            <div class="sensor-selector">
+              <button class="sensor-btn active" data-sensor="default">${this.currentSensor.name}</button>
             </div>
           </div>
           <div class="header-right">
             <div id="last-refresh" class="last-refresh"></div>
-            <button id="refresh-btn" class="btn btn-icon" title="Refresh">
+            <button id="refresh-btn" class="btn btn-icon" title="Refresh" aria-label="Refresh">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M23 4v6h-6M1 20v-6h6M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>
               </svg>
             </button>
+            <button id="settings-btn" class="btn btn-icon" title="Settings" aria-label="Settings">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+              </svg>
+            </button>
           </div>
         </header>
-
-        <div class="sensor-selector">
-          <button class="sensor-btn active" data-sensor="default">${this.currentSensor.name}</button>
-        </div>
 
         <div class="interval-selector">
           <button class="interval-btn ${this.currentInterval === 'today' ? 'active' : ''}" data-interval="today">Today</button>
@@ -245,7 +247,10 @@ class WeatherDashboard {
               <h3>Temperature</h3>
               <span class="card-unit">°C</span>
             </div>
-            <div class="card-value" id="temp-current">--</div>
+            <div class="card-value-row">
+              <div class="card-value" id="temp-current">--</div>
+              <svg class="card-sparkline" id="temp-sparkline" viewBox="0 0 88 28" aria-hidden="true"></svg>
+            </div>
             <div class="card-stats">
               <div class="stat">
                 <span class="stat-label">Min</span>
@@ -269,7 +274,10 @@ class WeatherDashboard {
               <h3>Humidity</h3>
               <span class="card-unit">%</span>
             </div>
-            <div class="card-value" id="hum-current">--</div>
+            <div class="card-value-row">
+              <div class="card-value" id="hum-current">--</div>
+              <svg class="card-sparkline" id="hum-sparkline" viewBox="0 0 88 28" aria-hidden="true"></svg>
+            </div>
             <div class="card-stats">
               <div class="stat">
                 <span class="stat-label">Min</span>
@@ -291,7 +299,10 @@ class WeatherDashboard {
               <h3>Dew Point</h3>
               <span class="card-unit">°C</span>
             </div>
-            <div class="card-value" id="dp-current">--</div>
+            <div class="card-value-row">
+              <div class="card-value" id="dp-current">--</div>
+              <svg class="card-sparkline" id="dp-sparkline" viewBox="0 0 88 28" aria-hidden="true"></svg>
+            </div>
             <div class="card-stats">
               <div class="stat">
                 <span class="stat-label">Min</span>
@@ -318,8 +329,23 @@ class WeatherDashboard {
 
         <div class="charts-container">
           <div class="chart-wrapper">
-            <h3>Temperature & Humidity</h3>
+            <div class="chart-header">
+              <h3>Temperature & Humidity</h3>
+              <div class="chart-controls">
+                <div class="chart-legend">
+                  <span class="legend-item legend-temp"><span class="legend-dot"></span>Temperature (°C)</span>
+                  <span class="legend-item legend-hum"><span class="legend-dot"></span>Relative Humidity (%)</span>
+                </div>
+                <button id="chart-reset-zoom" class="btn btn-icon btn-small" title="Reset zoom" aria-label="Reset zoom">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+                    <path d="M3 3v5h5"></path>
+                  </svg>
+                </button>
+              </div>
+            </div>
             <div id="temp-hum-chart" class="chart"></div>
+            <div id="temp-hum-nav" class="chart-nav"></div>
           </div>
         </div>
 
@@ -353,7 +379,10 @@ class WeatherDashboard {
               `).join('')}
               ${channels.length === 0 ? '<p class="no-channels">No channels configured</p>' : ''}
             </div>
-            <button id="add-channel-btn" class="btn btn-primary">Add Channel</button>
+            <div class="modal-actions">
+              <button id="add-channel-btn" class="btn btn-primary">Add Channel</button>
+              <button id="logout-btn" class="btn btn-secondary">Logout</button>
+            </div>
           </div>
         </div>
       </div>
@@ -390,6 +419,11 @@ class WeatherDashboard {
     // Refresh button
     document.getElementById('refresh-btn')?.addEventListener('click', () => {
       this.loadData();
+    });
+
+    // Reset chart zoom
+    document.getElementById('chart-reset-zoom')?.addEventListener('click', () => {
+      this.chartManager.resetZoom('temp-hum-chart');
     });
 
     // Interval selector
@@ -464,6 +498,14 @@ class WeatherDashboard {
 
       this.readings.sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
 
+      const friendlyName = this.api.getChannelName(this.currentSensor.channelId);
+      if (friendlyName && friendlyName !== this.currentSensor.name) {
+        this.currentSensor = { ...this.currentSensor, name: friendlyName };
+        const sensorBtn = document.querySelector('.sensor-btn');
+        if (sensorBtn) sensorBtn.textContent = friendlyName;
+        updateChannel(this.currentSensor.id, { name: friendlyName });
+      }
+
       this.lastRefresh = new Date();
       this.updateSummaryCards();
       this.updateCharts();
@@ -484,6 +526,25 @@ class WeatherDashboard {
     this.updateCard('temp', tempStats, 1);
     this.updateCard('hum', humStats, 0);
     this.updateCard('dp', derivedStats.dewPoint, 1);
+
+    this.renderSparkline(
+      'temp-sparkline',
+      this.readings.map((r) => r.measurements.temperature).filter((v): v is number => v !== null && !isNaN(v)),
+    );
+    this.renderSparkline(
+      'hum-sparkline',
+      this.readings.map((r) => r.measurements.humidity).filter((v): v is number => v !== null && !isNaN(v)),
+    );
+    this.renderSparkline(
+      'dp-sparkline',
+      this.readings
+        .map((r) => {
+          const t = r.measurements.temperature;
+          const h = r.measurements.humidity;
+          return t !== null && h !== null && !isNaN(t) && !isNaN(h) ? calculateDewPoint(t, h) : null;
+        })
+        .filter((v): v is number => v !== null),
+    );
 
     const batteryEl = document.getElementById('battery-status');
     if (batteryEl) {
@@ -539,9 +600,68 @@ class WeatherDashboard {
     const stale = isStale(latestTimestamp, 10);
 
     el.innerHTML = `
-      <span class="refresh-time">Last: ${formatDateTime(this.lastRefresh)}</span>
-      <span class="data-time">Latest: ${formatDateTime(latestTimestamp)}</span>
+      <span class="refresh-time">Last refresh: ${formatDateTime(this.lastRefresh)}</span>
+      <span class="data-time">Latest reading: ${formatDateTime(latestTimestamp)}</span>
       ${stale ? '<span class="stale-indicator">Data may be stale</span>' : ''}
+    `;
+  }
+
+  private renderSparkline(svgId: string, values: number[]): void {
+    const svg = document.getElementById(svgId);
+    if (!svg) return;
+    if (values.length < 2) {
+      svg.innerHTML = '';
+      return;
+    }
+
+    // Downsample to <= 40 points while preserving first and last values
+    const maxPts = 40;
+    const sampled =
+      values.length <= maxPts
+        ? values
+        : Array.from({ length: maxPts }, (_, i) => values[Math.round((i * (values.length - 1)) / (maxPts - 1))]);
+
+    const min = Math.min(...sampled);
+    const max = Math.max(...sampled);
+    const span = max - min || 1;
+    const w = 180;
+    const h = 46;
+    const padTop = 6;
+    const padBottom = 4;
+
+    const coords = sampled.map((v, i) => {
+      const x = (i / (sampled.length - 1)) * w;
+      const y = h - padBottom - ((v - min) / span) * (h - padTop - padBottom);
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    });
+
+    const linePts = coords.join(' ');
+    const areaPts = `0,${h} ${linePts} ${w},${h}`;
+    const gradId = `${svgId}-grad`;
+    const maskGradId = `${svgId}-fade`;
+    const maskId = `${svgId}-mask`;
+
+    svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+    svg.setAttribute('preserveAspectRatio', 'none');
+    svg.innerHTML = `
+      <defs>
+        <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="var(--metric)" stop-opacity="0.32" />
+          <stop offset="100%" stop-color="var(--metric)" stop-opacity="0" />
+        </linearGradient>
+        <linearGradient id="${maskGradId}" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="white" stop-opacity="0" />
+          <stop offset="22%" stop-color="white" stop-opacity="1" />
+          <stop offset="100%" stop-color="white" stop-opacity="1" />
+        </linearGradient>
+        <mask id="${maskId}">
+          <rect x="0" y="0" width="${w}" height="${h}" fill="url(#${maskGradId})" />
+        </mask>
+      </defs>
+      <g mask="url(#${maskId})">
+        <polygon points="${areaPts}" fill="url(#${gradId})" />
+        <polyline class="sparkline-line" points="${linePts}" />
+      </g>
     `;
   }
 

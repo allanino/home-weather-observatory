@@ -11,6 +11,12 @@ function parseValue(v: unknown): number | null {
 }
 
 export class ThingSpeakAPI {
+  private channelNames: Map<number, string> = new Map();
+
+  getChannelName(channelId: number): string | null {
+    return this.channelNames.get(channelId) ?? null;
+  }
+
   private getCredentials(): { channelId: string; readApiKey: string } | null {
     return getStoredCredentials() ?? (window as any).sessionCredentials ?? null;
   }
@@ -40,6 +46,10 @@ export class ThingSpeakAPI {
     }
 
     const data = await response.json();
+    if (data?.channel?.name && typeof data.channel.name === 'string') {
+      const trimmed = data.channel.name.trim();
+      if (trimmed) this.channelNames.set(channelId, trimmed);
+    }
     return data.feeds || [];
   }
 
