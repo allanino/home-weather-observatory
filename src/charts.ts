@@ -119,7 +119,7 @@ export class ChartManager {
         seriesName: MEASUREMENTS[id].label,
         opposite: idx === 1,
         title: {
-          text: MEASUREMENTS[id].unit,
+          text: `${MEASUREMENTS[id].label} (${MEASUREMENTS[id].unit})`,
           style: { color: MEASUREMENTS[id].color },
         },
         axisBorder: { show: true, color: MEASUREMENTS[id].color },
