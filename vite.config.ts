@@ -4,6 +4,6 @@ export default defineConfig({
   base: '/home-weather-observatory/',
   build: {
     outDir: 'dist',
-    sourcemap: true,
+    sourcemap: false,
   },
 });
