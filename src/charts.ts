@@ -1,5 +1,6 @@
 import ApexCharts from 'apexcharts';
 import { MEASUREMENTS } from './config.js';
+import { getResolvedTheme } from './theme.js';
 import { type SensorReading } from './types.js';
 
 interface RangeSelection {
@@ -410,8 +411,23 @@ export class ChartManager {
     this.navUpdaters.clear();
   }
 
+  updateTheme(): void {
+    const mode = this.getThemeMode();
+    const borderColor = this.getGridColor();
+    this.charts.forEach((chart) => {
+      chart.updateOptions(
+        {
+          theme: { mode },
+          grid: { borderColor },
+        },
+        false,
+        false,
+      );
+    });
+  }
+
   private getThemeMode(): 'light' | 'dark' {
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    return getResolvedTheme();
   }
 
   private getGridColor(): string {

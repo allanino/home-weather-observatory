@@ -12,6 +12,7 @@ import {
 import { calculateDewPoint, calculateIntervalStats, calculateDerivedStats } from './calculations.js';
 import { getInterval, formatDateTime, formatTime, isStale, type IntervalType } from './time.js';
 import { ChartManager } from './charts.js';
+import { applyTheme, getThemePreference, setThemePreference, watchSystemTheme, type ThemePreference } from './theme.js';
 import { type SensorReading, type IntervalStats } from './types.js';
 
 class WeatherDashboard {
@@ -31,6 +32,11 @@ class WeatherDashboard {
   }
 
   private initialize(): void {
+    applyTheme(getThemePreference());
+    watchSystemTheme(() => {
+      this.chartManager.updateTheme();
+    });
+
     const credentials = getStoredCredentials();
     this.isAuthenticated = credentials !== null;
 
@@ -366,18 +372,30 @@ class WeatherDashboard {
             </button>
           </div>
           <div class="modal-body">
-            <h3>Configured Channels</h3>
-            <div id="channels-list" class="channels-list">
-              ${channels.map((ch) => `
-                <div class="channel-item">
-                  <div class="channel-info">
-                    <strong>${ch.name}</strong>
-                    <span>ID: ${ch.channelId}</span>
+            <div class="settings-section">
+              <h3>Appearance</h3>
+              <div class="theme-selector" role="group" aria-label="Theme preference">
+                ${(['light', 'dark', 'system'] as ThemePreference[]).map((mode) => {
+                  const active = getThemePreference() === mode;
+                  const label = mode === 'light' ? 'Light' : mode === 'dark' ? 'Dark' : 'System';
+                  return `<button type="button" class="theme-btn ${active ? 'active' : ''}" data-theme-choice="${mode}" aria-pressed="${active}">${label}</button>`;
+                }).join('')}
+              </div>
+            </div>
+            <div class="settings-section">
+              <h3>Configured Channels</h3>
+              <div id="channels-list" class="channels-list">
+                ${channels.map((ch) => `
+                  <div class="channel-item">
+                    <div class="channel-info">
+                      <strong>${ch.name}</strong>
+                      <span>ID: ${ch.channelId}</span>
+                    </div>
+                    <button class="btn btn-small btn-danger" data-channel-id="${ch.id}">Remove</button>
                   </div>
-                  <button class="btn btn-small btn-danger" data-channel-id="${ch.id}">Remove</button>
-                </div>
-              `).join('')}
-              ${channels.length === 0 ? '<p class="no-channels">No channels configured</p>' : ''}
+                `).join('')}
+                ${channels.length === 0 ? '<p class="no-channels">No channels configured</p>' : ''}
+              </div>
             </div>
             <div class="modal-actions">
               <button id="add-channel-btn" class="btn btn-primary">Add Channel</button>
@@ -402,6 +420,21 @@ class WeatherDashboard {
 
     document.getElementById('close-settings')?.addEventListener('click', () => {
       this.hideSettings();
+    });
+
+    // Theme selector
+    document.querySelectorAll<HTMLButtonElement>('.theme-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const choice = btn.dataset.themeChoice as ThemePreference | undefined;
+        if (!choice) return;
+        setThemePreference(choice);
+        document.querySelectorAll<HTMLButtonElement>('.theme-btn').forEach((other) => {
+          const isActive = other.dataset.themeChoice === choice;
+          other.classList.toggle('active', isActive);
+          other.setAttribute('aria-pressed', String(isActive));
+        });
+        this.chartManager.updateTheme();
+      });
     });
 
     // Remove channel
