@@ -31,6 +31,7 @@ export function getInterval(type: IntervalType, customStart?: Date, customEnd?: 
         start: getLocalMidnight(now),
         end: now,
         label: 'Today',
+        isLive: true,
       };
 
     case 'yesterday': {
@@ -40,6 +41,7 @@ export function getInterval(type: IntervalType, customStart?: Date, customEnd?: 
         start,
         end,
         label: 'Yesterday',
+        isLive: false,
       };
     }
 
@@ -50,6 +52,7 @@ export function getInterval(type: IntervalType, customStart?: Date, customEnd?: 
         start,
         end: now,
         label: 'Last 24 Hours',
+        isLive: true,
       };
     }
 
@@ -60,6 +63,7 @@ export function getInterval(type: IntervalType, customStart?: Date, customEnd?: 
         start,
         end: now,
         label: 'Last 7 Days',
+        isLive: true,
       };
     }
 
@@ -70,6 +74,7 @@ export function getInterval(type: IntervalType, customStart?: Date, customEnd?: 
         start,
         end: now,
         label: 'Last 30 Days',
+        isLive: true,
       };
     }
 
@@ -79,12 +84,14 @@ export function getInterval(type: IntervalType, customStart?: Date, customEnd?: 
           start: customStart,
           end: customEnd,
           label: 'Custom',
+          isLive: false,
         };
       }
       return {
         start: new Date('2020-01-01'),
         end: now,
         label: 'All Time',
+        isLive: true,
       };
 
     case 'all':
@@ -93,6 +100,7 @@ export function getInterval(type: IntervalType, customStart?: Date, customEnd?: 
         start: new Date('2020-01-01'), // Or earliest data point
         end: now,
         label: 'All Time',
+        isLive: true,
       };
   }
 }

@@ -27,4 +27,5 @@ export interface TimeInterval {
   start: Date;
   end: Date;
   label: string;
+  isLive: boolean;
 }

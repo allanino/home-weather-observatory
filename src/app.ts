@@ -26,6 +26,7 @@ class WeatherDashboard {
   private customStart: Date | undefined;
   private customEnd: Date | undefined;
   private isAuthenticated = false;
+  private loadRequestId = 0;
 
   constructor() {
     this.initialize();
@@ -494,6 +495,7 @@ class WeatherDashboard {
   }
 
   private handleLogout(): void {
+    this.loadRequestId++;
     clearCredentials();
     delete (window as any).sessionCredentials;
     this.isAuthenticated = false;
@@ -513,23 +515,36 @@ class WeatherDashboard {
   }
 
   private async loadData(): Promise<void> {
+    const requestId = ++this.loadRequestId;
+
     try {
       const interval = getInterval(this.currentInterval, this.customStart, this.customEnd);
 
-      // Fetch historical data
-      this.readings = await this.api.fetchAllChannelData(
+      // Fetch historical data (omit upper bound for live intervals so clock skew cannot drop new readings)
+      const readings = await this.api.fetchAllChannelData(
         this.currentSensor,
         interval.start,
         interval.end,
+        interval.isLive,
       );
+      if (requestId !== this.loadRequestId) return;
 
       // Fetch latest reading
       const latest = await this.api.fetchLatestReading(this.currentSensor);
-      if (latest && latest.timestamp <= interval.end && latest.timestamp >= interval.start && (!this.readings.length || latest.timestamp > this.readings[this.readings.length - 1].timestamp)) {
-        this.readings.push(latest);
+      if (requestId !== this.loadRequestId) return;
+
+      const withinEnd = interval.isLive || (latest !== null && latest.timestamp <= interval.end);
+      if (
+        latest &&
+        withinEnd &&
+        latest.timestamp >= interval.start &&
+        (!readings.length || latest.timestamp > readings[readings.length - 1].timestamp)
+      ) {
+        readings.push(latest);
       }
 
-      this.readings.sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
+      readings.sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime());
+      this.readings = readings;
 
       const friendlyName = this.api.getChannelName(this.currentSensor.channelId);
       if (friendlyName && friendlyName !== this.currentSensor.name) {
@@ -544,6 +559,7 @@ class WeatherDashboard {
       this.updateCharts();
       this.updateLastRefresh();
     } catch (error) {
+      if (requestId !== this.loadRequestId) return;
       console.error('Failed to load data:', error);
       const message = error instanceof Error ? error.message : 'Failed to load data. Please try again.';
       this.showError(message);

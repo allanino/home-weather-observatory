@@ -24,17 +24,17 @@ export class ThingSpeakAPI {
   async fetchChannelData(
     channelId: number,
     startDate: Date,
-    endDate: Date,
+    endDate: Date | null,
     fields: number[],
     apiKey: string,
   ): Promise<ThingSpeakDataPoint[]> {
     const start = startDate.toISOString();
-    const end = endDate.toISOString();
+    const endParam = endDate ? `&end=${endDate.toISOString()}` : '';
     const fieldList = fields.join(',');
 
-    const url = `${THINGSPEAK_API_BASE}/channels/${channelId}/feeds.json?start=${start}&end=${end}&fields=${fieldList}&api_key=${apiKey}`;
+    const url = `${THINGSPEAK_API_BASE}/channels/${channelId}/feeds.json?start=${start}${endParam}&fields=${fieldList}&api_key=${apiKey}`;
 
-    const response = await fetch(url);
+    const response = await fetch(url, { cache: 'no-store' });
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) {
         throw new Error('Invalid API key or unauthorized access');
@@ -57,6 +57,7 @@ export class ThingSpeakAPI {
     sensor: SensorConfig,
     startDate: Date,
     endDate: Date,
+    openEnded = false,
   ): Promise<SensorReading[]> {
     const credentials = this.getCredentials();
     if (!credentials) {
@@ -68,12 +69,16 @@ export class ThingSpeakAPI {
 
     // ThingSpeak limits responses to 8000 records; fetch in 5-day chunks
     const chunk = 5 * 24 * 3600 * 1000;
-    for (let t = startDate.getTime(); t < endDate.getTime(); t += chunk) {
+    const endMs = openEnded ? Math.max(endDate.getTime(), startDate.getTime() + 1) : endDate.getTime();
+    for (let t = startDate.getTime(); t < endMs; t += chunk) {
+      const nextT = t + chunk;
+      const isFinalChunk = nextT >= endMs;
+      const chunkEnd = openEnded && isFinalChunk ? null : new Date(Math.min(nextT, endMs));
       allData.push(
         ...(await this.fetchChannelData(
           sensor.channelId,
           new Date(t),
-          new Date(Math.min(t + chunk, endDate.getTime())),
+          chunkEnd,
           fieldNumbers,
           credentials.readApiKey,
         )),
@@ -106,7 +111,7 @@ export class ThingSpeakAPI {
     const fieldNumbers = Object.values(sensor.fields);
     const url = `${THINGSPEAK_API_BASE}/channels/${sensor.channelId}/feeds/last.json?fields=${fieldNumbers.join(',')}&api_key=${credentials.readApiKey}`;
 
-    const response = await fetch(url);
+    const response = await fetch(url, { cache: 'no-store' });
     if (!response.ok) {
       if (response.status === 401 || response.status === 403) {
         throw new Error('Invalid API key or unauthorized access');
@@ -136,7 +141,7 @@ export class ThingSpeakAPI {
   async validateCredentials(channelId: string, readApiKey: string): Promise<boolean> {
     try {
       const url = `${THINGSPEAK_API_BASE}/channels/${channelId}/feeds.json?results=1&api_key=${readApiKey}`;
-      const response = await fetch(url);
+      const response = await fetch(url, { cache: 'no-store' });
       return response.ok;
     } catch {
       return false;
