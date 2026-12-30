@@ -3,6 +3,25 @@ import { MEASUREMENTS } from './config.js';
 import { getResolvedTheme } from './theme.js';
 import { type SensorReading } from './types.js';
 
+type ChartPoint = { x: number; y: number | null };
+
+type ChartSeries = {
+  name: string;
+  data: ChartPoint[];
+  color: string;
+};
+
+interface AxisBounds {
+  min: number;
+  max: number;
+  stepSize: number;
+}
+
+interface ChartContext {
+  measurementIds: string[];
+  series: ChartSeries[];
+}
+
 interface RangeSelection {
   min: number;
   max: number;
@@ -15,6 +34,7 @@ export class ChartManager {
   private charts: Map<string, ApexCharts> = new Map();
   private selections: Map<string, RangeSelection> = new Map();
   private navUpdaters: Map<string, (min: number, max: number) => void> = new Map();
+  private chartContexts: Map<string, ChartContext> = new Map();
 
   renderChart(
     containerId: string,
@@ -78,6 +98,8 @@ export class ChartManager {
       });
     }
 
+    this.chartContexts.set(containerId, { measurementIds, series });
+
     const options: ApexCharts.ApexOptions = {
       series,
       chart: {
@@ -116,20 +138,8 @@ export class ChartManager {
           datetimeUTC: false,
         },
       },
-      yaxis: measurementIds.map((id, idx) => ({
-        seriesName: MEASUREMENTS[id].label,
-        opposite: idx === 1,
-        title: {
-          text: `${MEASUREMENTS[id].label} (${MEASUREMENTS[id].unit})`,
-          style: { color: MEASUREMENTS[id].color },
-        },
-        axisBorder: { show: true, color: MEASUREMENTS[id].color },
-        axisTicks: { show: true, color: MEASUREMENTS[id].color },
-        labels: {
-          style: { colors: [MEASUREMENTS[id].color] },
-          formatter: (value: number) => value.toFixed(MEASUREMENTS[id].precision),
-        },
-      })),
+      yaxis: this.buildYAxisOptions(measurementIds, series, selMin, selMax),
+      annotations: this.buildExtremumAnnotations(container, measurementIds, series, selMin, selMax),
       tooltip: {
         x: {
           format: 'MMM dd, HH:mm',
@@ -156,7 +166,7 @@ export class ChartManager {
       grid: {
         borderColor: this.getGridColor(),
         padding: {
-          top: 14,
+          top: 30,
           right: 10,
           left: 10,
         },
@@ -275,8 +285,28 @@ export class ChartManager {
       rafId = requestAnimationFrame(() => {
         rafId = null;
         const chart = this.charts.get(containerId);
+        const ctx = this.chartContexts.get(containerId);
         if (chart) {
-          chart.updateOptions({ xaxis: { min: selMin, max: selMax } }, false, false);
+          const container = document.getElementById(containerId);
+          chart.updateOptions(
+            {
+              xaxis: { min: selMin, max: selMax },
+              ...(ctx
+                ? {
+                    yaxis: this.buildYAxisOptions(ctx.measurementIds, ctx.series, selMin, selMax),
+                    annotations: this.buildExtremumAnnotations(
+                      container,
+                      ctx.measurementIds,
+                      ctx.series,
+                      selMin,
+                      selMax,
+                    ),
+                  }
+                : {}),
+            },
+            false,
+            false,
+          );
         }
       });
     };
@@ -394,6 +424,264 @@ export class ChartManager {
     }
   }
 
+  private getVisiblePoints(
+    data: ChartPoint[],
+    rangeMin?: number,
+    rangeMax?: number,
+  ): { x: number; y: number }[] {
+    const hasRange = rangeMin !== undefined && rangeMax !== undefined;
+    return data.filter((p): p is { x: number; y: number } => {
+      if (p.y === null || !Number.isFinite(p.y)) return false;
+      if (hasRange && (p.x < rangeMin || p.x > rangeMax)) return false;
+      return true;
+    });
+  }
+
+  private computeNiceAxisBounds(values: number[], measurementId: string): AxisBounds | null {
+    if (values.length === 0) return null;
+    const minVal = Math.min(...values);
+    const maxVal = Math.max(...values);
+    const span = maxVal - minVal;
+    const precision = MEASUREMENTS[measurementId].precision;
+
+    if (span === 0) {
+      const step = precision === 0 ? 5 : 1;
+      let niceMin = Math.floor((minVal - step) / step) * step;
+      let niceMax = Math.ceil((maxVal + step) / step) * step;
+      if (measurementId === 'humidity') {
+        niceMin = Math.max(0, niceMin);
+        niceMax = Math.min(100, niceMax);
+      }
+      return {
+        min: Number(niceMin.toFixed(6)),
+        max: Number(niceMax.toFixed(6)),
+        stepSize: step,
+      };
+    }
+
+    const rawStep = span / 5;
+    const mag = Math.pow(10, Math.floor(Math.log10(rawStep)));
+    const norm = rawStep / mag;
+    const niceNorm = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 5 ? 5 : 10;
+    let step = niceNorm * mag;
+    if (precision === 0 && step < 1) {
+      step = 1;
+    }
+
+    let niceMin = Math.floor(minVal / step) * step;
+    let niceMax = Math.ceil(maxVal / step) * step;
+
+    if (minVal - niceMin < step * 0.45) niceMin -= step;
+    if (niceMax - maxVal < step * 0.45) niceMax += step;
+
+    if (measurementId === 'humidity') {
+      niceMin = Math.max(0, niceMin);
+      niceMax = Math.min(100, niceMax);
+    }
+
+    return {
+      min: Number(niceMin.toFixed(6)),
+      max: Number(niceMax.toFixed(6)),
+      stepSize: step,
+    };
+  }
+
+  private buildYAxisOptions(
+    measurementIds: string[],
+    series: ChartSeries[],
+    rangeMin?: number,
+    rangeMax?: number,
+  ): ApexCharts.ApexYAxis[] {
+    return measurementIds.map((id, idx) => {
+      const config = MEASUREMENTS[id];
+      const visible = this.getVisiblePoints(series[idx].data, rangeMin, rangeMax);
+      const source = visible.length > 0 ? visible : this.getVisiblePoints(series[idx].data);
+      const bounds = this.computeNiceAxisBounds(
+        source.map((p) => p.y),
+        id,
+      );
+
+      return {
+        seriesName: config.label,
+        opposite: idx === 1,
+        title: {
+          text: `${config.label} (${config.unit})`,
+          style: { color: config.color },
+        },
+        axisBorder: { show: true, color: config.color },
+        axisTicks: { show: true, color: config.color },
+        labels: {
+          style: { colors: [config.color] },
+          formatter: (value: number) => value.toFixed(config.precision),
+        },
+        ...(bounds ? { min: bounds.min, max: bounds.max, stepSize: bounds.stepSize } : {}),
+      };
+    });
+  }
+
+  private getAnnotationPalette(measurementId: string, theme: 'light' | 'dark') {
+    if (theme === 'dark') {
+      if (measurementId === 'temperature') {
+        return {
+          surface: '#172536',
+          bg: 'rgba(23, 37, 54, 0.92)',
+          text: '#f5b553',
+          border: 'rgba(245, 181, 83, 0.48)',
+          markerStroke: '#f5b553',
+        };
+      }
+      if (measurementId === 'humidity') {
+        return {
+          surface: '#172536',
+          bg: 'rgba(23, 37, 54, 0.92)',
+          text: '#65b7ff',
+          border: 'rgba(101, 183, 255, 0.48)',
+          markerStroke: '#65b7ff',
+        };
+      }
+      const fallback = MEASUREMENTS[measurementId].color;
+      return {
+        surface: '#172536',
+        bg: 'rgba(23, 37, 54, 0.92)',
+        text: fallback,
+        border: fallback,
+        markerStroke: fallback,
+      };
+    }
+
+    if (measurementId === 'temperature') {
+      return {
+        surface: '#ffffff',
+        bg: 'rgba(255, 255, 255, 0.92)',
+        text: '#b96908',
+        border: 'rgba(185, 105, 8, 0.42)',
+        markerStroke: '#f59e0b',
+      };
+    }
+    if (measurementId === 'humidity') {
+      return {
+        surface: '#ffffff',
+        bg: 'rgba(255, 255, 255, 0.92)',
+        text: '#1673c6',
+        border: 'rgba(22, 115, 198, 0.42)',
+        markerStroke: '#3b82f6',
+      };
+    }
+    const fallback = MEASUREMENTS[measurementId].color;
+    return {
+      surface: '#ffffff',
+      bg: 'rgba(255, 255, 255, 0.92)',
+      text: fallback,
+      border: fallback,
+      markerStroke: fallback,
+    };
+  }
+
+  private buildExtremumAnnotations(
+    container: HTMLElement | null,
+    measurementIds: string[],
+    series: ChartSeries[],
+    rangeMin?: number,
+    rangeMax?: number,
+  ): ApexCharts.ApexAnnotations {
+    const theme = this.getThemeMode();
+    const visibleSpanX =
+      rangeMax !== undefined && rangeMin !== undefined && rangeMax > rangeMin
+        ? rangeMax - rangeMin
+        : 0;
+    const plotWidth = Math.max((container?.clientWidth ?? 600) - 120, 200);
+    const proximityFrac = Math.max(0.14, 80 / plotWidth);
+
+    const placedMaxX: number[] = [];
+    const placedMinX: number[] = [];
+    const points: ApexCharts.PointAnnotations[] = [];
+
+    measurementIds.forEach((id, idx) => {
+      const valid = this.getVisiblePoints(series[idx].data, rangeMin, rangeMax);
+      if (valid.length < 2) return;
+
+      let minPt = valid[0];
+      let maxPt = valid[0];
+      for (let i = 1; i < valid.length; i++) {
+        if (valid[i].y < minPt.y) minPt = valid[i];
+        if (valid[i].y > maxPt.y) maxPt = valid[i];
+      }
+
+      if (minPt.y === maxPt.y) return;
+
+      const config = MEASUREMENTS[id];
+      const palette = this.getAnnotationPalette(id, theme);
+      const bounds = this.computeNiceAxisBounds(
+        valid.map((p) => p.y),
+        id,
+      );
+
+      const safeY = (y: number) => {
+        if (!bounds || bounds.max <= bounds.min) return y;
+        const eps = (bounds.max - bounds.min) * 1e-6;
+        return Math.min(bounds.max - eps, Math.max(bounds.min + eps, y));
+      };
+
+      const maxCollides =
+        visibleSpanX > 0 &&
+        placedMaxX.some((px) => Math.abs(maxPt.x - px) < proximityFrac * visibleSpanX);
+      const maxOffsetY = maxCollides ? 32 : -3;
+      placedMaxX.push(maxPt.x);
+
+      const minCollides =
+        visibleSpanX > 0 &&
+        placedMinX.some((px) => Math.abs(minPt.x - px) < proximityFrac * visibleSpanX);
+      const minNearFloor =
+        bounds !== null &&
+        bounds.max > bounds.min &&
+        (minPt.y - bounds.min) / (bounds.max - bounds.min) < 0.09;
+      const minOffsetY = minCollides || minNearFloor ? -3 : 32;
+      placedMinX.push(minPt.x);
+
+      const makeAnnotation = (
+        kind: 'max' | 'min',
+        pt: { x: number; y: number },
+        offsetY: number,
+      ): ApexCharts.PointAnnotations => ({
+        x: pt.x,
+        y: safeY(pt.y),
+        yAxisIndex: idx,
+        seriesIndex: idx,
+        marker: {
+          size: 4.5,
+          fillColor: palette.surface,
+          strokeColor: palette.markerStroke,
+          strokeWidth: 2.5,
+          shape: 'circle',
+          cssClass: 'chart-extremum-marker',
+        },
+        label: {
+          text: `${kind === 'max' ? '▲' : '▼'} ${pt.y.toFixed(config.precision)}${config.unit}`,
+          borderColor: palette.border,
+          borderWidth: 1,
+          borderRadius: 10,
+          textAnchor: 'middle',
+          offsetX: 0,
+          offsetY,
+          style: {
+            background: palette.bg,
+            color: palette.text,
+            fontSize: '11px',
+            fontWeight: 600,
+            fontFamily: 'inherit',
+            padding: { left: 7, right: 7, top: 2, bottom: 2 },
+            cssClass: 'chart-extremum-label',
+          },
+        },
+      });
+
+      points.push(makeAnnotation('max', maxPt, maxOffsetY));
+      points.push(makeAnnotation('min', minPt, minOffsetY));
+    });
+
+    return { points };
+  }
+
   destroyChart(containerId: string): void {
     const chart = this.charts.get(containerId);
     if (chart) {
@@ -402,6 +690,7 @@ export class ChartManager {
     }
     this.selections.delete(containerId);
     this.navUpdaters.delete(containerId);
+    this.chartContexts.delete(containerId);
   }
 
   destroyAll(): void {
@@ -409,16 +698,31 @@ export class ChartManager {
     this.charts.clear();
     this.selections.clear();
     this.navUpdaters.clear();
+    this.chartContexts.clear();
   }
 
   updateTheme(): void {
     const mode = this.getThemeMode();
     const borderColor = this.getGridColor();
-    this.charts.forEach((chart) => {
+    this.charts.forEach((chart, containerId) => {
+      const ctx = this.chartContexts.get(containerId);
+      const sel = this.selections.get(containerId);
+      const container = document.getElementById(containerId);
       chart.updateOptions(
         {
           theme: { mode },
           grid: { borderColor },
+          ...(ctx
+            ? {
+                annotations: this.buildExtremumAnnotations(
+                  container,
+                  ctx.measurementIds,
+                  ctx.series,
+                  sel?.min,
+                  sel?.max,
+                ),
+              }
+            : {}),
         },
         false,
         false,
